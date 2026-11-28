@@ -1,91 +1,69 @@
 // src/app/(app)/_layout.tsx
-import { Tabs } from "expo-router";
+// Bottom tabs for the signed-in app. Tab bar height and safe-area padding are
+// left to the navigator so gesture-nav and notched devices are handled.
+import { Colors, Type } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { Platform } from "react-native";
-// Import your theme
-import { Colors } from "../../theme";
+import { Tabs } from "expo-router";
+import { ColorValue } from "react-native";
 
-/**
- * Layout for the authenticated app.
- * Sets up the bottom tab navigation with platform-specific styling.
- */
+type IconName = keyof typeof Ionicons.glyphMap;
+
+function tabIcon(filled: IconName, outline: IconName) {
+    const TabIcon = ({
+        color,
+        size,
+        focused,
+    }: {
+        color: ColorValue;
+        size: number;
+        focused: boolean;
+    }) => (
+        <Ionicons
+            name={focused ? filled : outline}
+            size={size}
+            color={color as string}
+        />
+    );
+    return TabIcon;
+}
+
 export default function AppLayout() {
     return (
         <Tabs
             screenOptions={{
-                tabBarActiveTintColor: Colors.primary, // Vaulty Blue
-                tabBarInactiveTintColor: Colors.silverDark, // Silver/Gray
                 headerShown: false,
-
-                // Platform-aware Tab Bar Styling
+                tabBarActiveTintColor: Colors.accent,
+                tabBarInactiveTintColor: Colors.ink3,
                 tabBarStyle: {
-                    backgroundColor: Colors.white,
-                    borderTopWidth: 1,
-                    borderTopColor: Colors.silver,
-
-                    // iOS tab bars are naturally taller than Android.
-                    // We adjust the height and padding based on the platform.
-                    height: Platform.OS === "ios" ? 88 : 64,
-                    paddingBottom: Platform.OS === "ios" ? 30 : 10,
-                    paddingTop: 10,
+                    backgroundColor: Colors.surface,
+                    borderTopColor: Colors.line,
                 },
-
-                // Optional: Adjusts the label font styling
                 tabBarLabelStyle: {
-                    fontSize: 12,
+                    ...Type.label,
                     fontWeight: "600",
-                    marginBottom: Platform.OS === "ios" ? 0 : 5,
+                    color: undefined,
                 },
             }}
         >
-            {/* 
-                Home Tab - maps to app/(app)/HomeScreen.tsx 
-            */}
             <Tabs.Screen
                 name="HomeScreen"
                 options={{
                     title: "Home",
-                    tabBarIcon: ({ color, size, focused }) => (
-                        // Using 'focused' state to switch between filled and outlined icons (Native feel)
-                        <Ionicons
-                            name={focused ? "home" : "home-outline"}
-                            size={size}
-                            color={color as string}
-                        />
-                    ),
+                    tabBarIcon: tabIcon("home", "home-outline"),
                 }}
             />
-            {/* 
-                Vaults Tab - map to app/(app)/Vault.tsx
-            */}
-            <Tabs.Screen
-                name="Vaults"
-                options={{
-                    title: "Vaults",
-                    tabBarIcon: ({ color, size, focused }) => (
-                        <Ionicons
-                            name={focused ? "cube" : "cube-outline"}
-                            size={size}
-                            color={color as string}
-                        />
-                    ),
-                }}
-            />
-
-            {/* 
-                Profile Tab - maps to app/(app)/Profile.tsx
-            */}
             <Tabs.Screen
                 name="Profile"
                 options={{
                     title: "Profile",
-                    tabBarIcon: ({ color, size, focused }) => (
-                        <Ionicons
-                            name={focused ? "person" : "person-outline"}
-                            size={size}
-                            color={color as string}
-                        />
-                    ),
+                    tabBarIcon: tabIcon("person", "person-outline"),
+                }}
+            />
+            <Tabs.Screen
+                name="Vaults"
+                options={{
+                    title: "Vaults",
+                    tabBarIcon: tabIcon("cube", "cube-outline"),
                 }}
             />
         </Tabs>

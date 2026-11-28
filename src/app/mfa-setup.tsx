@@ -1,315 +1,185 @@
-// src/app/(app)/mfa-setup.tsx
-import { useState, useEffect } from "react";
-import {
-    View,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    StyleSheet,
-    ActivityIndicator,
-    Alert,
-    ScrollView,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+// src/app/mfa-setup.tsx
+// Job: turn on two-factor in two steps (scan, then confirm with a code).
+import { useCallback, useEffect, useState } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import QRCode from "react-native-qrcode-svg";
-import { supabase } from "../lib/supabase";
-import { Colors, Spacing, Typography, Shadows } from "../theme";
+import { supabase } from "@/lib/supabase";
+import { Button } from "@/components/Button";
+import { CodeField } from "@/components/CodeField";
+import { FormScreen } from "@/components/FormScreen";
+import { Notice } from "@/components/Notice";
+import { Pulse, SkeletonBlock } from "@/components/Skeleton";
+import { errorMessage, friendlyAuthError } from "@/lib/errors";
+import { isCompleteOtp } from "@/lib/validation";
+import { Colors, Radius, Spacing, Type } from "@/theme";
 
 type Step = "loading" | "scan" | "verify" | "success";
-
+type Enrollment = { factorId: string; uri: string; secret: string };
 
 export default function MFASetup() {
     const router = useRouter();
     const [step, setStep] = useState<Step>("loading");
-    const [factorId, setFactorId] = useState<string | null>(null);
-    const [qrUri, setQrUri] = useState<string | null>(null);
-    const [secret, setSecret] = useState<string | null>(null);
-    const [challengeId, setChallengeId] = useState<string | null>(null);
-    const [verificationCode, setVerificationCode] = useState("");
+    const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
+    const [code, setCode] = useState("");
     const [isVerifying, setIsVerifying] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
-        enrollMFA();
+    const enroll = useCallback(async () => {
+        setStep("loading");
+        setError(null);
+        try {
+            // Abandoned attempts leave unverified factors behind; clear them so
+            // they don't pile up or block a fresh enrollment.
+            const { data: existing } = await supabase.auth.mfa.listFactors();
+            const stale = (existing?.all ?? []).filter((f) => f.status === "unverified");
+            await Promise.all(stale.map((f) => supabase.auth.mfa.unenroll({ factorId: f.id })));
+
+            const { data, error: enrollError } = await supabase.auth.mfa.enroll({
+                factorType: "totp",
+                issuer: "Vaulty",
+            });
+            if (enrollError || !data) throw enrollError ?? new Error("Enrollment returned no data");
+
+            setEnrollment({ factorId: data.id, uri: data.totp.uri, secret: data.totp.secret });
+            setStep("scan");
+        } catch (e) {
+            console.warn("MFA enroll failed:", errorMessage(e, "unknown error"));
+            setError("We couldn't start setup. Check your connection and try again.");
+            setStep("scan");
+            setEnrollment(null);
+        }
     }, []);
 
-    // fetch data from supabase.
-    const enrollMFA = async () => {
-        setStep("loading");
-        const { data, error } = await supabase.auth.mfa.enroll({
-            factorType: "totp",
-            issuer: "Vaulty",
-        });
+    useEffect(() => {
+        enroll();
+    }, [enroll]);
 
-        if (error) {
-            Alert.alert("Enrollment Error", error.message);
-            router.back();
+    const handleVerify = async () => {
+        if (!enrollment) return;
+        if (!isCompleteOtp(code)) {
+            setError("Enter all 6 digits.");
             return;
         }
 
-        setFactorId(data.id);
-        setQrUri(data.totp.uri);
-        setSecret(data.totp.secret);
-        setStep("scan"); // next step
-    }
-
-
-    const handleProceedToVerify = async () => {
-        // Fallback
-        if(!factorId) return;
-        setStep("loading")
-
-        const { data, error } = await supabase.auth.mfa.challenge({ factorId});
-        if (error) {
-            Alert.alert("Challenge Error", error.message);
-            setStep("scan");
-            return;
-        }
-
-        setChallengeId(data.id);
-        setStep("verify") // next step
-    }
-
-    const handleVerifyCode = async () => {
-        // Fallback
-        if (!factorId || !challengeId) return;
-        if (verificationCode.length !== 6) {
-            Alert.alert("Invalid Code", "Please enter a 6-digit code.");
-            return;
-        }
-
+        setError(null);
         setIsVerifying(true);
-        const { error } = await supabase.auth.mfa.verify({
-            factorId,
-            challengeId,
-            code: verificationCode,
+        const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({
+            factorId: enrollment.factorId,
+            code,
         });
         setIsVerifying(false);
 
-        if(error) {
-            Alert.alert("Verification Failed.", error.message);
-            setVerificationCode("");
-        } else{
+        if (verifyError) {
+            setError(friendlyAuthError({ code: "mfa_verification_failed" }));
+            setCode("");
+        } else {
             setStep("success");
         }
     };
 
-
-    if (step === "loading"){
+    if (step === "success") {
         return (
-            <SafeAreaView
-                style={[
-                    styles.container,
-                    { justifyContent: "center", alignItems: "center" },
-                ]}
-            >
-                <ActivityIndicator size="large" color={Colors.primary} />
-                <Text style={styles.loadingText}>
-                    Setting up secure connection...
-                </Text>
-            </SafeAreaView>
-        );
-    }
-
-
-    if (step == "success"){
-        return (
-            <SafeAreaView
-                style={[
-                    styles.container,
-                    { justifyContent: "center", alignItems: "center" },
-                ]}
-            >
-                <View style={styles.successIcon}>
-                    <Ionicons
-                        name="shield-checkmark"
-                        size={80}
-                        color={Colors.success}
-                    />
+            <FormScreen>
+                <View style={[styles.icon, { backgroundColor: Colors.okWash }]}>
+                    <Ionicons name="shield-checkmark" size={32} color={Colors.okText} />
                 </View>
-                <Text style={styles.title}> 2FA Enabled!</Text>
-                <Text style={styles.description}>Your account is now Secured.</Text>
-                <TouchableOpacity style={styles.primaryButton} onPress={() => router.replace("/(app)/Profile")}>
-                    <Text style={styles.buttonText}>Return to profile</Text>
-                </TouchableOpacity>
-            </SafeAreaView>
+                <Text style={styles.title}>Two-factor is on.</Text>
+                <Text style={styles.subtitle}>You'll enter a code each time you sign in.</Text>
+                <Button label="Back to profile" onPress={() => router.replace("/(app)/Profile")} />
+            </FormScreen>
         );
     }
-
 
     return (
-        <SafeAreaView style={styles.container}>
-            {/* HEADER SECTION */}
-            <View style={styles.header}>
-                <TouchableOpacity
-                    onPress={() => router.back()}
-                    style={styles.backButton}
-                >
-                    <Ionicons name="arrow-back" size={24} color={Colors.text} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Setup 2FA</Text>
-                <View style={{ width: 24 }} />
-            </View>
+        <FormScreen>
+            <TouchableOpacity
+                onPress={() => router.back()}
+                style={styles.back}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+            >
+                <Ionicons name="arrow-back" size={24} color={Colors.ink} />
+            </TouchableOpacity>
 
-            {/*  
-                MAIN SECTION
-                Dynamically change base on the steps
-            */}
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                {step === "scan" && (
-                    <View>
-                        <Text style={styles.title}>Scan QR Code</Text>
-                        <Text style={styles.description}>
-                            Open your authenticator app and scan the code below
-                        </Text>
+            {step === "loading" && (
+                <Pulse label="Getting your setup code">
+                    <SkeletonBlock width="60%" height={32} />
+                    <SkeletonBlock width="90%" height={20} marginTop={Spacing.md} />
+                    <SkeletonBlock width={232} height={232} marginTop={Spacing.xl} radius={Radius.card} />
+                </Pulse>
+            )}
 
-                        {/* QR CODE */}
-                        <View style={styles.qrContainer}>
-                            {qrUri && <QRCode value={qrUri} size={200} />}
-                        </View>
+            {step === "scan" && (
+                <>
+                    <Text style={styles.title}>Scan this code</Text>
+                    <Text style={styles.subtitle}>
+                        Open an authenticator app like Google Authenticator, Authy or Microsoft
+                        Authenticator, and scan.
+                    </Text>
 
-                        <Text style={styles.manualText}>
-                            Can't scan? Enter this code manually:
-                        </Text>
+                    {error && <Notice tone="error" message={error} />}
 
-                        {/* CODE TEXT */}
-                        <View style={styles.secretBox}>
-                            <Text style={styles.secretText}>{secret}</Text>
-                        </View>
-
-                        <TouchableOpacity
-                            style={styles.primaryButton}
-                            onPress={handleProceedToVerify}
-                        >
-                            <Text style={styles.buttonText}>
-                                I've Scanned the Code
+                    {enrollment ? (
+                        <>
+                            <View style={styles.qrCard}>
+                                <QRCode value={enrollment.uri} size={200} />
+                            </View>
+                            <Text style={styles.manualLabel}>Can't scan? Type this key instead:</Text>
+                            <Text selectable style={styles.secret}>
+                                {enrollment.secret}
                             </Text>
-                        </TouchableOpacity>
-                    </View>
-                )}
+                            <Button label="I've added it" onPress={() => { setError(null); setStep("verify"); }} />
+                        </>
+                    ) : (
+                        <Button label="Try again" onPress={enroll} />
+                    )}
+                </>
+            )}
 
-                {step === "verify" && (
-                    <View>
-                        <Text style={styles.title}>Verify Code</Text>
-                        <Text style={styles.description}>
-                            Enter the 6-digit code generated by your app.
-                        </Text>
+            {step === "verify" && (
+                <>
+                    <Text style={styles.title}>Confirm the code</Text>
+                    <Text style={styles.subtitle}>Type the 6-digit code your app shows now.</Text>
 
-                        <TextInput
-                            style={styles.input}
-                            placeholder="000000"
-                            placeholderTextColor={Colors.silver}
-                            value={verificationCode}
-                            onChangeText={setVerificationCode}
-                            keyboardType="number-pad"
-                            maxLength={6}
-                            autoFocus
-                        />
+                    {error && <Notice tone="error" message={error} />}
 
-                        <TouchableOpacity
-                            style={[
-                                styles.primaryButton,
-                                isVerifying && { opacity: 0.7 },
-                            ]}
-                            onPress={handleVerifyCode}
-                            disabled={isVerifying}
-                        >
-                            {isVerifying ? (
-                                <ActivityIndicator color={Colors.white} />
-                            ) : (
-                                <Text style={styles.buttonText}>
-                                    Verify & Enable
-                                </Text>
-                            )}
-                        </TouchableOpacity>
-                    </View>
-                )}
-            </ScrollView>
-        </SafeAreaView>
+                    <CodeField value={code} onChange={setCode} autoFocus />
+                    <Button label="Turn on two-factor" onPress={handleVerify} loading={isVerifying} />
+                </>
+            )}
+        </FormScreen>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.silverLight },
-    header: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        paddingHorizontal: Spacing.lg,
-        paddingVertical: Spacing.md,
-        backgroundColor: Colors.white,
-        borderBottomWidth: 1,
-        borderBottomColor: Colors.silver,
-    },
-    backButton: { padding: Spacing.xs },
-    headerTitle: { ...Typography.h3 },
-    scrollContent: { padding: Spacing.lg },
-    title: {
-        ...Typography.h1,
-        marginBottom: Spacing.sm,
-        marginTop: Spacing.md,
-    },
-    description: { ...Typography.body, marginBottom: Spacing.xl },
-    qrContainer: {
-        alignItems: "center",
-        padding: Spacing.xl,
-        backgroundColor: Colors.white,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: Colors.silver,
-        marginBottom: Spacing.xl,
-        ...Shadows.card,
-    },
-    manualText: {
-        ...Typography.caption,
-        textAlign: "center",
-        marginBottom: Spacing.sm,
-    },
-    secretBox: {
-        backgroundColor: Colors.white,
-        padding: Spacing.md,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: Colors.silver,
-        alignItems: "center",
-        marginBottom: Spacing.xl,
-    },
-    secretText: {
-        fontSize: 18,
-        fontWeight: "bold",
-        letterSpacing: 2,
-        color: Colors.primary,
-    },
-    input: {
-        backgroundColor: Colors.white,
-        padding: Spacing.lg,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: Colors.silver,
-        fontSize: 32,
-        textAlign: "center",
-        letterSpacing: 10,
-        color: Colors.text,
-        marginBottom: Spacing.xl,
-        fontWeight: "bold",
-    },
-    primaryButton: {
-        backgroundColor: Colors.primary,
-        padding: Spacing.md,
-        borderRadius: 12,
-        alignItems: "center",
-        ...Shadows.button,
-    },
-    buttonText: { color: Colors.white, fontSize: 16, fontWeight: "bold" },
-    loadingText: { ...Typography.body, marginTop: Spacing.md },
-    successIcon: {
-        width: 140,
-        height: 140,
-        backgroundColor: "#ECFDF5",
-        borderRadius: 70,
+    back: { alignSelf: "flex-start", padding: Spacing.xs, marginBottom: Spacing.md },
+    icon: {
+        width: 64,
+        height: 64,
+        borderRadius: Radius.full,
         alignItems: "center",
         justifyContent: "center",
+        marginBottom: Spacing.lg,
+    },
+    title: { ...Type.title },
+    subtitle: { ...Type.body, marginTop: Spacing.xs, marginBottom: Spacing.xl },
+    qrCard: {
+        alignSelf: "center",
+        backgroundColor: Colors.surface,
+        borderRadius: Radius.card,
+        borderWidth: 1,
+        borderColor: Colors.line,
+        padding: Spacing.lg,
+        marginBottom: Spacing.lg,
+    },
+    manualLabel: { ...Type.label, textAlign: "center", marginBottom: Spacing.xs },
+    secret: {
+        ...Type.heading,
+        color: Colors.accentText,
+        textAlign: "center",
+        letterSpacing: 2,
         marginBottom: Spacing.xl,
     },
 });

@@ -1,174 +1,106 @@
 // src/app/mfa-challenge.tsx
-import { useState, useEffect } from "react";
-import {
-    View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, KeyboardAvoidingView, Platform, TouchableWithoutFeedback, Keyboard
-} from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Color, useRouter } from "expo-router";
+// Job: prove it's you with a six-digit code.  Hero: the code field.
+import { useCallback, useEffect, useState } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthContext";
-import { Colors, Spacing, Typography, Shadows} from "../theme/index";
+import { supabase } from "@/lib/supabase";
+import { Button } from "@/components/Button";
+import { CodeField } from "@/components/CodeField";
+import { FormScreen } from "@/components/FormScreen";
+import { Notice } from "@/components/Notice";
+import { friendlyAuthError } from "@/lib/errors";
+import { isCompleteOtp } from "@/lib/validation";
+import { Colors, Radius, Spacing, Type } from "@/theme";
 
 export default function MFAChallenge() {
-    const router = useRouter();
     const { signOut } = useAuth();
     const [factorId, setFactorId] = useState<string | null>(null);
-    const [challengeId, setChallengeId] = useState<string | null>(null);
     const [code, setCode] = useState("");
+    const [isPreparing, setIsPreparing] = useState(true);
     const [isVerifying, setIsVerifying] = useState(false);
-    const [isloading, setIsLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
+    // Find the verified authenticator once. The challenge itself is created at
+    // verify time, so an idle screen can't fail on an expired challenge.
     useEffect(() => {
-        prepareChallenge();
-    },[]);
+        let cancelled = false;
+        (async () => {
+            const { data, error: listError } = await supabase.auth.mfa.listFactors();
+            if (cancelled) return;
 
-    const prepareChallenge = async () => {
-        try {
-            // 1. Find if the user's has a MFA factor and check if has verified TOTP factor
-            const { data: factorsData, error: listError } = await supabase.auth.mfa.listFactors();
-
-            if (listError || !factorsData?.totp?.length){
-                throw new Error("No MFA factor found on this account.");
+            const verified = data?.totp.find((f) => f.status === "verified");
+            if (listError || !verified) {
+                setError("We couldn't find your authenticator. Sign out and sign in again.");
+            } else {
+                setFactorId(verified.id);
             }
+            setIsPreparing(false);
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
-            const verifiedFactor = factorsData.totp.find((f) => f.status === "verified");
-
-            if (!verifiedFactor) throw new Error("No verified MFA factor found.");
-
-            setFactorId(verifiedFactor.id)
-            
-            // 2. Create a challeng for that factor
-            const {data, error} = await supabase.auth.mfa.challenge({
-                factorId: verifiedFactor.id
-            });
-
-            if (error) throw error;
-            setChallengeId(data.id);
-
-        } catch(error: any){
-            Alert.alert("MFA Error", error.message || "Failed to initailize MFA.");
-            await signOut();
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleVerify = async () => {
-        if(!factorId || !challengeId) return;
-        if (code.length !==6) {
-            Alert.alert("Invalid code", "Please enter 6-digit code.");
+    const handleVerify = useCallback(async () => {
+        if (!factorId) return;
+        if (!isCompleteOtp(code)) {
+            setError("Enter all 6 digits.");
             return;
         }
 
+        setError(null);
         setIsVerifying(true);
-        // 3. Verify the code entered by the user
-        const { error } = await supabase.auth.mfa.verify({
-            factorId,
-            challengeId,
-            code,
-        });
+        const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
         setIsVerifying(false);
 
-        if (error) {
-            Alert.alert("Verifation Failed", error.message);
-            setCode("") // Clear input for retry
-        } else {
-            // Success! Supabase session is now AAL2
-            // The root _layout.tsx will automatically detect this and route to (app).
-            router.replace("/(app)/HomeScreen");
+        if (verifyError) {
+            setError(friendlyAuthError({ code: "mfa_verification_failed" }));
+            setCode("");
         }
-    };
+        // On success the session upgrades to aal2 and the root layout routes to Home.
+    }, [factorId, code]);
 
-    // Loading screen
-    if (isloading) {
-        return (
-            <SafeAreaView style={[styles.container, {justifyContent: "center", alignItems: "center"}]}>
-                <ActivityIndicator size="large" color={Colors.primary} />
-            </SafeAreaView>
-        );
-    }
-
-    // Main MFA screen
     return (
-        <SafeAreaView style={styles.container}>
-            <KeyboardAvoidingView style={{flex: 1}} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-                <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-                    <View style={styles.content}>
-                        {/* ICON LOGO */}
-                        <View style={styles.iconContainer}>
-                            <Ionicons name="shield-half" size={60} color={Colors.primary} />
-                        </View>
+        <FormScreen>
+            <View style={styles.icon}>
+                <Ionicons name="shield-half-outline" size={32} color={Colors.accentText} />
+            </View>
+            <Text style={styles.title}>Enter your code</Text>
+            <Text style={styles.subtitle}>
+                Open your authenticator app and type the 6-digit code for Vaulty.
+            </Text>
 
-                        {/* HEADER */}
-                        <Text style={styles.title}>
-                            Two-Factor Verification
-                        </Text>
-                        <Text style={styles.subtitle}>
-                            Enter the 6-digit code from your authenticator app
-                        </Text>
+            {error && <Notice tone="error" message={error} />}
 
-                        <TextInput 
-                            style={styles.input}
-                            placeholder="000000"
-                            placeholderTextColor={Colors.silver}
-                            value={code}
-                            onChangeText={setCode}
-                            keyboardType="number-pad"
-                            maxLength={6}
-                            autoFocus
-                        />
+            <CodeField value={code} onChange={setCode} editable={!isPreparing && !!factorId} autoFocus />
 
-                        <TouchableOpacity
-                            style={[styles.button, isVerifying && styles.buttonDisabled]}
-                            onPress={handleVerify}
-                            disabled={isVerifying}
-                        >
+            <Button
+                label="Verify"
+                onPress={handleVerify}
+                loading={isVerifying}
+                disabled={isPreparing || !factorId}
+            />
 
-                            {isVerifying ? (
-                                <ActivityIndicator color={Colors.white} />
-                            ): (
-                                <Text style={styles.buttonText}>Verify</Text>
-                            )}
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={signOut} style={styles.cancelButton}
-                        >   
-                            <Text style={styles.cancelText}>Cancel & Sign Out</Text>
-                        </TouchableOpacity>
-                    </View>
-                </TouchableWithoutFeedback>
-            </KeyboardAvoidingView>
-            
-        </SafeAreaView>
-    )
-
+            <TouchableOpacity onPress={signOut} style={styles.cancel} accessibilityRole="button">
+                <Text style={styles.cancelText}>Sign out instead</Text>
+            </TouchableOpacity>
+        </FormScreen>
+    );
 }
 
-
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.silverLight },
-    content: { flex: 1, justifyContent: "center", padding: Spacing.lg, alignItems: "center" },
-    iconContainer: {
-        width: 120, height: 120, backgroundColor: Colors.primaryLight,
-        borderRadius: 60, alignItems: "center", justifyContent: "center",
-        marginBottom: Spacing.lg, ...Shadows.card,
+    icon: {
+        width: 64,
+        height: 64,
+        borderRadius: Radius.full,
+        backgroundColor: Colors.accentWash,
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: Spacing.lg,
     },
-    title: { ...Typography.h1, textAlign: "center", marginBottom: Spacing.sm },
-    subtitle: { ...Typography.body, textAlign: "center", marginBottom: Spacing.xl },
-    input: {
-        backgroundColor: Colors.white, padding: Spacing.lg, borderRadius: 12,
-        borderWidth: 1, borderColor: Colors.silver, fontSize: 32,
-        textAlign: "center", letterSpacing: 10, color: Colors.text,
-        marginBottom: Spacing.xl, fontWeight: "bold", width: "100%",
-    },
-    button: {
-        backgroundColor: Colors.primary, padding: Spacing.md, borderRadius: 12,
-        alignItems: "center", width: "100%", ...Shadows.button,
-    },
-    buttonDisabled: { opacity: 0.7 },
-    buttonText: { color: Colors.white, fontSize: 16, fontWeight: "bold" },
-    cancelButton: { marginTop: Spacing.lg, padding: Spacing.sm },
-    cancelText: { color: Colors.textMuted, fontSize: 14 },
+    title: { ...Type.title },
+    subtitle: { ...Type.body, marginTop: Spacing.xs, marginBottom: Spacing.xl },
+    cancel: { alignSelf: "center", marginTop: Spacing.lg, padding: Spacing.sm },
+    cancelText: { ...Type.label, fontSize: 15 },
 });

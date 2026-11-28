@@ -26,7 +26,7 @@ Vaulty is a mobile application designed to manage physical rental vaults connect
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React Native, Expo (SDK 54+), Expo Router (file-based routing) |
+| **Frontend** | React Native, Expo (SDK 58), Expo Router (file-based routing) |
 | **Language** | TypeScript |
 | **Auth & Backend** | Supabase (PostgreSQL, Row Level Security, AAL1 + AAL2) |
 | **QR Codes** | `react-native-qrcode-svg` + `react-native-svg` |
@@ -139,6 +139,7 @@ CREATE TABLE public.vaults (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   status vault_status NOT NULL DEFAULT 'available',
+  price_per_hour INTEGER CHECK (price_per_hour IS NULL OR price_per_hour > 0), -- centavos
   location TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
   updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
@@ -184,6 +185,20 @@ CREATE POLICY "Users can insert own rentals" ON public.rentals
   FOR INSERT WITH CHECK (auth.uid() = user_id);
 ```
 
+**Step E — Apply the hardening migration:**
+
+Run `supabase/migrations/20261128000000_vaulty_hardening.sql` (adds the price column if missing, creates profile rows for every user, and allows only one active rental per vault).
+
+**Step F — Deploy the payment functions:**
+
+```bash
+supabase secrets set --env-file supabase/.env   # see supabase/.env.example
+supabase functions deploy create-checkout
+supabase functions deploy paymongo-webhook
+```
+
+> The app now sends only a `vaultId` to `create-checkout`; the server looks up the price. Deploy the new function before shipping the new app build.
+
 ### 5. Run the App
 
 ```bash
@@ -191,6 +206,18 @@ npx expo start --clear
 ```
 
 Scan the QR with **Expo Go** or press `a` / `i` for emulator.
+
+---
+
+## ✅ Quality Checks
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm run test        # unit tests for formatters, validation and row parsers (Node >= 22.18)
+npm run check       # both
+```
+
+See `CODE_QUALITY.md` for architecture, conventions and what is not yet tested, and `design.md` for the design language.
 
 ---
 

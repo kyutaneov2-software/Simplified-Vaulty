@@ -1,93 +1,123 @@
 // supabase/functions/create-checkout/index.ts
-// IMPORT THE SERVE FUNCTION FOR DENO
+//
+// Creates a PayMongo checkout session for ONE hour of ONE vault.
+// The price and availability come from the database, never from the client:
+// a request body can say which vault, but not what it costs.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const PAYMONGO_SECRET_KEY = Deno.env.get("PAYMONGO_SECRET_KEY");
 const PAYMONGO_API_URL = "https://api.paymongo.com/v1";
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// START THE SERVE FUNCTION
-serve(async (req) => {
-    const corsHeaders = {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers":
-            "authorization, x-client-info, apikey, content-type",
-    };
+const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
 
-    if (req.method === "OPTIONS") {
-        return new Response("ok", { headers: corsHeaders });
+function json(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+}
+
+serve(async (req: Request) => {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+    if (!PAYMONGO_SECRET_KEY) {
+        console.error("PAYMONGO_SECRET_KEY is not set");
+        return json({ error: "Payments are not set up yet." }, 500);
     }
 
+    // 1. Who is asking? (RLS applies to everything below via this client.)
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) return json({ error: "Unauthorized" }, 401);
+
+    const supabase = createClient(
+        Deno.env.get("SUPABASE_URL") ?? "",
+        Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+        { global: { headers: { Authorization: authHeader } } },
+    );
+    const {
+        data: { user },
+        error: userError,
+    } = await supabase.auth.getUser();
+    if (userError || !user) return json({ error: "Unauthorized" }, 401);
+
+    // 2. Validate the request: only a vault id is accepted.
+    let body: unknown;
     try {
-        // 1. Authenticate the user
-        const supabaseClient = createClient(
-            Deno.env.get("SUPABASE_URL") ?? "",
-            Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-            {
-                global: {
-                    headers: {
-                        Authorization: req.headers.get("Authorization")!,
-                    },
-                },
-            },
-        );
-        const {
-            data: { user },
-        } = await supabaseClient.auth.getUser();
-        if (!user) throw new Error("Unauthorized");
-
-        // 2. Get payment details from the app request
-        const { amount, description, vaultId } = await req.json();
-        // Amount must be in centavos (e.g., 10000 = ₱100.00)
-
-        // 3. Create a Checkout Session with PayMongo
-        const paymongoResponse = await fetch(
-            `${PAYMONGO_API_URL}/checkout_sessions`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    // Basic Auth: secret_key as username, empty password
-                    Authorization: `Basic ${btoa(PAYMONGO_SECRET_KEY + ":")}`,
-                },
-                body: JSON.stringify({
-                    data: {
-                        attributes: {
-                            line_items: [
-                                {
-                                    name: description || "Vaulty Rental",
-                                    amount: amount, // in centavos
-                                    currency: "PHP",
-                                    quantity: 1,
-                                },
-                            ],
-                            payment_method_types: ["qrph"],
-                            success_url: "vaulty://payment-success",
-                            cancel_url: "vaulty://payment-cancelled",
-                            description: "Vaulty Rental Payment",
-                            // Pass the vaultId to the webhook
-                            metadata: { user_id: user.id, vault_id: vaultId },
-                        },
-                    },
-                }),
-            },
-        );
-
-        const paymongoData = await paymongoResponse.json();
-        if (!paymongoResponse.ok) throw new Error(JSON.stringify(paymongoData));
-
-        return new Response(
-            JSON.stringify({
-                checkout_url: paymongoData.data.attributes.checkout_url,
-            }),
-            {
-                headers: { ...corsHeaders, "Content-Type": "application/json" },
-            },
-        );
-    } catch (error: any) {
-        return new Response(JSON.stringify({ error: error.message }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+        body = await req.json();
+    } catch {
+        return json({ error: "Invalid request" }, 400);
     }
+    const vaultId = (body as { vaultId?: unknown } | null)?.vaultId;
+    if (typeof vaultId !== "string" || !UUID_PATTERN.test(vaultId)) {
+        return json({ error: "Invalid vault" }, 400);
+    }
+
+    // 3. Price and availability come from the database.
+    const { data: vault, error: vaultError } = await supabase
+        .from("vaults")
+        .select("id, name, status, price_per_hour")
+        .eq("id", vaultId)
+        .maybeSingle();
+
+    if (vaultError) {
+        console.error("Vault lookup failed:", vaultError.message);
+        return json({ error: "Could not look up that vault" }, 500);
+    }
+    if (!vault) return json({ error: "Vault not found" }, 404);
+    if (vault.status !== "available") return json({ error: "That vault was just taken" }, 409);
+
+    const amount = vault.price_per_hour;
+    if (!Number.isInteger(amount) || amount <= 0) {
+        return json({ error: "This vault has no price set" }, 409);
+    }
+
+    // 4. Create the checkout session. Amount is in centavos.
+    const paymongoResponse = await fetch(`${PAYMONGO_API_URL}/checkout_sessions`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Basic ${btoa(PAYMONGO_SECRET_KEY + ":")}`,
+        },
+        body: JSON.stringify({
+            data: {
+                attributes: {
+                    line_items: [
+                        {
+                            name: `Rental for ${vault.name}`,
+                            amount,
+                            currency: "PHP",
+                            quantity: 1,
+                        },
+                    ],
+                    payment_method_types: ["qrph"],
+                    success_url: "vaulty://payment-success",
+                    cancel_url: "vaulty://payment-cancelled",
+                    description: "Vaulty Rental Payment",
+                    // Read back by the webhook to know who paid for what.
+                    metadata: { user_id: user.id, vault_id: vault.id },
+                },
+            },
+        }),
+    });
+
+    if (!paymongoResponse.ok) {
+        // Log the status only; the body can echo request details.
+        console.error("PayMongo checkout failed with status", paymongoResponse.status);
+        return json({ error: "Could not start checkout" }, 502);
+    }
+
+    const paymongoData = await paymongoResponse.json();
+    const checkoutUrl = paymongoData?.data?.attributes?.checkout_url;
+    if (typeof checkoutUrl !== "string") {
+        console.error("PayMongo response had no checkout_url");
+        return json({ error: "Could not start checkout" }, 502);
+    }
+
+    return json({ checkout_url: checkoutUrl });
 });
