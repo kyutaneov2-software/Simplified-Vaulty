@@ -46,3 +46,4 @@ example
 # the key
 .env
 .env.local
+supabase/.env
