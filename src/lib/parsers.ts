@@ -1,20 +1,18 @@
 // src/lib/parsers.ts
-// Runtime checks for rows that come back from Supabase. TypeScript types do
-// not validate network data, and PostgREST returns a joined row as either an
-// object or a one-item array depending on the relationship, so we normalise.
 
 export type ActiveRental = {
     id: string;
+    vaultId: string;
     startTime: string;
     vaultName: string;
     vaultLocation: string;
+    lastSeenAt: string | null;
 };
 
 export type Vault = {
     id: string;
     name: string;
     location: string;
-    /** Integer centavos, or null when no price has been set. */
     pricePerHour: number | null;
 };
 
@@ -26,16 +24,23 @@ function isRecord(value: unknown): value is UnknownRecord {
 
 export function parseActiveRental(row: unknown): ActiveRental | null {
     if (!isRecord(row)) return null;
-    if (typeof row.id !== "string" || typeof row.start_time !== "string") return null;
+    if (typeof row.id !== "string" || typeof row.start_time !== "string")
+        return null;
 
     const joined = Array.isArray(row.vaults) ? row.vaults[0] : row.vaults;
     if (!isRecord(joined) || typeof joined.name !== "string") return null;
 
     return {
         id: row.id,
+        vaultId: row.vault_id as string,
         startTime: row.start_time,
         vaultName: joined.name,
-        vaultLocation: typeof joined.location === "string" ? joined.location : "",
+        vaultLocation:
+            typeof joined.location === "string" ? joined.location : "",
+        lastSeenAt:
+            typeof joined.last_seen_at === "string"
+                ? joined.last_seen_at
+                : null,
     };
 }
 
@@ -48,7 +53,10 @@ export function parseVault(row: unknown): Vault | null {
         id: row.id,
         name: row.name,
         location: typeof row.location === "string" ? row.location : "",
-        pricePerHour: typeof price === "number" && Number.isInteger(price) && price > 0 ? price : null,
+        pricePerHour:
+            typeof price === "number" && Number.isInteger(price) && price > 0
+                ? price
+                : null,
     };
 }
 

@@ -1,45 +1,88 @@
 // src/app/(app)/HomeScreen.tsx
-import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import Animated, { FadeInDown } from "react-native-reanimated";
-import { useAuth } from "@/context/AuthContext";
+
 import { Bolt } from "@/components/Bolt";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
 import { ColorCard } from "@/components/ColorCard";
 import { Notice } from "@/components/Notice";
 import { Pulse, SkeletonBlock } from "@/components/Skeleton";
-import { formatElapsed } from "@/lib/format";
+import { useAuth } from "@/context/AuthContext";
+import { formatTimeRemaining } from "@/lib/format";
 import { ActiveRental } from "@/lib/parsers";
 import { fetchActiveRental, waitForActiveRental } from "@/lib/rentals";
 import { Colors, Elevation, Radius, Spacing, Type } from "@/theme";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import Animated, {
+    Easing,
+    useAnimatedStyle,
+    useSharedValue,
+    withRepeat,
+    withSequence,
+    withTiming,
+} from "react-native-reanimated";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 type LoadState = "loading" | "ready" | "error";
 
 export default function Home() {
     const { user } = useAuth();
     const router = useRouter();
-
-    // 1. Read the justPaid flag from the deep link
     const { justPaid } = useLocalSearchParams<{ justPaid?: string }>();
 
     const [rental, setRental] = useState<ActiveRental | null>(null);
     const [loadState, setLoadState] = useState<LoadState>("loading");
     const [unlockMessage, setUnlockMessage] = useState<string | null>(null);
     const [now, setNow] = useState(() => Date.now());
-
-    // 2. Add confirming state
     const [isConfirming, setIsConfirming] = useState(justPaid === "1");
 
+    const [isOnline, setIsOnline] = useState(false);
+    const [lastPingText, setLastPingText] = useState("Waiting for signal...");
+
+    // --- PULSING RADAR ANIMATION ---
+    const pulseScale = useSharedValue(1);
+    const pulseOpacity = useSharedValue(0.8);
+
+    useEffect(() => {
+        if (isOnline) {
+            pulseScale.value = withRepeat(
+                withTiming(2.5, {
+                    duration: 2000,
+                    easing: Easing.out(Easing.ease),
+                }),
+                -1,
+                false,
+            );
+            pulseOpacity.value = withRepeat(
+                withSequence(
+                    withTiming(0, {
+                        duration: 2000,
+                        easing: Easing.out(Easing.ease),
+                    }),
+                    withTiming(0.8, { duration: 0 }),
+                ),
+                -1,
+                false,
+            );
+        } else {
+            pulseScale.value = 1;
+            pulseOpacity.value = 0;
+        }
+    }, [isOnline]);
+
+    const animatedPulseStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: pulseScale.value }],
+        opacity: pulseOpacity.value,
+    }));
+
+    // --- DATA FETCHING ---
     const load = useCallback(async () => {
         if (!user) return;
         setLoadState("loading");
         try {
             if (isConfirming) {
-                // 3. Wait for the webhook if we just paid
                 const newRental = await waitForActiveRental(user.id, {
                     attempts: 15,
                     intervalMs: 2000,
@@ -60,7 +103,6 @@ export default function Home() {
         }
     }, [user, isConfirming]);
 
-    // Refetch whenever Home is focused
     useFocusEffect(
         useCallback(() => {
             setUnlockMessage(null);
@@ -68,17 +110,70 @@ export default function Home() {
         }, [load]),
     );
 
-    // Keep the elapsed time fresh without hammering the UI.
+    // Keep time fresh for the countdown (ticks every 1 second)
     useEffect(() => {
-        const id = setInterval(() => setNow(Date.now()), 30000);
+        const id = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(id);
     }, []);
+
+    // Poll Heartbeat AND Expiration
+    useEffect(() => {
+        if (!user || !rental) return;
+
+        const pollHeartbeat = setInterval(async () => {
+            try {
+                const updatedRental = await fetchActiveRental(user.id);
+                if (updatedRental) {
+                    setRental(updatedRental);
+                } else {
+                    setRental(null);
+                }
+            } catch (e) {}
+        }, 5000);
+
+        return () => clearInterval(pollHeartbeat);
+    }, [user, rental?.id]);
+
+    // Calculate Online/Offline & "Last Ping" Text
+    useEffect(() => {
+        if (!rental?.lastSeenAt) {
+            setIsOnline(false);
+            setLastPingText("Waiting for signal...");
+            return;
+        }
+
+        const check = () => {
+            const lastSeen = Date.parse(rental.lastSeenAt!);
+            const diffMs = Date.now() - lastSeen;
+
+            if (diffMs < 15000) {
+                setIsOnline(true);
+                const secondsAgo = Math.max(0, Math.floor(diffMs / 1000));
+                setLastPingText(
+                    secondsAgo < 2 ? "Just now" : `${secondsAgo}s ago`,
+                );
+            } else {
+                setIsOnline(false);
+                const minutesAgo = Math.floor(diffMs / 60000);
+                setLastPingText(
+                    minutesAgo > 0 ? `${minutesAgo}m ago` : "Offline",
+                );
+            }
+        };
+
+        check();
+        const interval = setInterval(check, 1000);
+        return () => clearInterval(interval);
+    }, [rental?.lastSeenAt]);
 
     const requestUnlock = () => {
         setUnlockMessage(
             "Unlock isn't connected to this vault yet, so nothing was opened.",
         );
     };
+
+    const timeLeft = rental ? formatTimeRemaining(rental.startTime, now) : "";
+    const isExpired = timeLeft === "Expired";
 
     return (
         <SafeAreaView style={styles.container}>
@@ -102,9 +197,7 @@ export default function Home() {
                 )}
 
                 {loadState === "error" && (
-                    <Animated.View
-                        entering={FadeInDown.springify().damping(18)}
-                    >
+                    <View>
                         <Notice
                             tone="error"
                             message="We couldn't load your vault. Check your connection and try again."
@@ -114,13 +207,11 @@ export default function Home() {
                             variant="secondary"
                             onPress={load}
                         />
-                    </Animated.View>
+                    </View>
                 )}
 
                 {loadState === "ready" && rental && (
-                    <Animated.View
-                        entering={FadeInDown.springify().damping(18)}
-                    >
+                    <View>
                         <ColorCard
                             color="blue"
                             ghostText={rental.vaultName}
@@ -144,8 +235,12 @@ export default function Home() {
                                     )}
                                 </View>
                                 <Chip
-                                    label="Locked"
-                                    icon="lock-closed"
+                                    label={isExpired ? "Expired" : "Locked"}
+                                    icon={
+                                        isExpired
+                                            ? "alert-circle"
+                                            : "lock-closed"
+                                    }
                                     tone="onColor"
                                 />
                             </View>
@@ -155,39 +250,101 @@ export default function Home() {
                                     style={styles.heroNumber}
                                     maxFontSizeMultiplier={1.3}
                                 >
-                                    {formatElapsed(rental.startTime, now)}
+                                    {timeLeft}
                                 </Text>
-                                <Text style={styles.heroLabel}>Rented for</Text>
+                                <Text style={styles.heroLabel}>
+                                    {isExpired
+                                        ? "Please wait for the vault to reset..."
+                                        : "Time remaining"}
+                                </Text>
                             </View>
                         </ColorCard>
 
-                        <View style={styles.statusRow}>
-                            <Ionicons
-                                name="wifi-outline"
-                                size={18}
-                                color={Colors.warnText}
-                            />
-                            <Text style={styles.statusText}>
-                                This vault hasn't reported in yet.
-                            </Text>
+                        {/* Dynamic IoT Status Row */}
+                        <View
+                            style={[
+                                styles.statusRow,
+                                isOnline
+                                    ? {
+                                          backgroundColor: Colors.okWash,
+                                          borderColor: "rgba(52,211,153,0.3)",
+                                      }
+                                    : {
+                                          backgroundColor: Colors.warnWash,
+                                          borderColor: "rgba(251,191,36,0.3)",
+                                      },
+                            ]}
+                        >
+                            <View style={styles.iconContainer}>
+                                {isOnline && (
+                                    <Animated.View
+                                        style={[
+                                            styles.pulseRing,
+                                            animatedPulseStyle,
+                                            { backgroundColor: Colors.okText },
+                                        ]}
+                                    />
+                                )}
+                                <Ionicons
+                                    name={isOnline ? "wifi" : "wifi-outline"}
+                                    size={20}
+                                    color={
+                                        isOnline
+                                            ? Colors.okText
+                                            : Colors.warnText
+                                    }
+                                    style={{ zIndex: 1 }}
+                                />
+                            </View>
+
+                            <View style={styles.statusTextContainer}>
+                                <Text
+                                    style={[
+                                        styles.statusText,
+                                        isOnline
+                                            ? { color: Colors.okText }
+                                            : { color: Colors.warnText },
+                                    ]}
+                                >
+                                    {isOnline
+                                        ? "Vault is online"
+                                        : "Vault is offline"}
+                                </Text>
+                                <Text
+                                    style={[
+                                        styles.statusSubtext,
+                                        isOnline
+                                            ? { color: Colors.okText }
+                                            : { color: Colors.warnText },
+                                    ]}
+                                >
+                                    Last ping: {lastPingText}
+                                </Text>
+                            </View>
                         </View>
 
-                        <View style={styles.boltWrap}>
-                            <Bolt onComplete={requestUnlock} />
+                        <View
+                            style={[
+                                styles.boltWrap,
+                                isExpired && { opacity: 0.5 },
+                            ]}
+                        >
+                            <Bolt
+                                onComplete={requestUnlock}
+                                disabled={isExpired}
+                            />
                         </View>
+
                         {unlockMessage && (
                             <View style={styles.boltWrap}>
                                 <Notice tone="error" message={unlockMessage} />
                             </View>
                         )}
-                    </Animated.View>
+                    </View>
                 )}
 
-                {/* 4. The Confirming UI */}
                 {loadState === "ready" && !rental && isConfirming && (
-                    <Animated.View
-                        entering={FadeInDown.springify().damping(18)}
-                    >
+                    <View>
                         <Notice
                             tone="warn"
                             message="Confirming your payment... This can take a few seconds."
@@ -198,14 +355,11 @@ export default function Home() {
                             radius={Radius.hero}
                             marginTop={Spacing.md}
                         />
-                    </Animated.View>
+                    </View>
                 )}
 
                 {loadState === "ready" && !rental && !isConfirming && (
-                    <Animated.View
-                        entering={FadeInDown.springify().damping(18)}
-                        style={styles.emptyCard}
-                    >
+                    <View style={styles.emptyCard}>
                         <View style={styles.emptyIconWell}>
                             <Ionicons
                                 name="cube-outline"
@@ -221,7 +375,7 @@ export default function Home() {
                             label="Find a vault"
                             onPress={() => router.push("/(app)/Vaults")}
                         />
-                    </Animated.View>
+                    </View>
                 )}
             </View>
         </SafeAreaView>
@@ -260,13 +414,39 @@ const styles = StyleSheet.create({
     statusRow: {
         flexDirection: "row",
         alignItems: "center",
-        gap: Spacing.sm,
-        backgroundColor: Colors.warnWash,
+        gap: Spacing.md,
         borderRadius: Radius.control,
         padding: Spacing.md,
         marginTop: Spacing.md,
+        borderWidth: 1,
     },
-    statusText: { ...Type.label, color: Colors.warnText, flex: 1 },
+    iconContainer: {
+        width: 24,
+        height: 24,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    pulseRing: {
+        position: "absolute",
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+    },
+    statusTextContainer: {
+        flex: 1,
+    },
+    statusText: {
+        ...Type.label,
+        fontFamily: "Urbanist_600SemiBold",
+        fontSize: 14,
+    },
+    statusSubtext: {
+        ...Type.label,
+        fontSize: 12,
+        opacity: 0.8,
+        marginTop: 2,
+    },
+
     boltWrap: { marginTop: Spacing.md },
 
     emptyCard: {
