@@ -7,6 +7,7 @@ import { ColorCard } from "@/components/ColorCard";
 import { Notice } from "@/components/Notice";
 import { Pulse, SkeletonBlock } from "@/components/Skeleton";
 import { useAuth } from "@/context/AuthContext";
+import { sendUnlockCommand } from "@/lib/commands"; // <-- NEW IMPORT
 import { formatTimeRemaining } from "@/lib/format";
 import { ActiveRental } from "@/lib/parsers";
 import { fetchActiveRental, waitForActiveRental } from "@/lib/rentals";
@@ -40,6 +41,7 @@ export default function Home() {
 
     const [isOnline, setIsOnline] = useState(false);
     const [lastPingText, setLastPingText] = useState("Waiting for signal...");
+    const [isUnlocking, setIsUnlocking] = useState(false); // <-- NEW STATE
 
     // --- PULSING RADAR ANIMATION ---
     const pulseScale = useSharedValue(1);
@@ -166,10 +168,24 @@ export default function Home() {
         return () => clearInterval(interval);
     }, [rental?.lastSeenAt]);
 
-    const requestUnlock = () => {
-        setUnlockMessage(
-            "Unlock isn't connected to this vault yet, so nothing was opened.",
-        );
+    // --- NEW UNLOCK LOGIC ---
+    const requestUnlock = async () => {
+        if (!rental?.vaultId || !user || isUnlocking) return;
+
+        setUnlockMessage(null);
+        setIsUnlocking(true);
+
+        const success = await sendUnlockCommand(rental.vaultId, user.id);
+
+        setIsUnlocking(false);
+
+        if (success) {
+            setUnlockMessage("Vault unlocked successfully!");
+        } else {
+            setUnlockMessage(
+                "Vault didn't respond. Check the hardware connection and try again.",
+            );
+        }
     };
 
     const timeLeft = rental ? formatTimeRemaining(rental.startTime, now) : "";
@@ -323,6 +339,7 @@ export default function Home() {
                             </View>
                         </View>
 
+                        {/* Bolt with Unlocking state */}
                         <View
                             style={[
                                 styles.boltWrap,
@@ -331,13 +348,26 @@ export default function Home() {
                         >
                             <Bolt
                                 onComplete={requestUnlock}
-                                disabled={isExpired}
+                                disabled={isExpired || isUnlocking}
+                                label={
+                                    isUnlocking
+                                        ? "Unlocking..."
+                                        : "Hold to unlock"
+                                }
                             />
                         </View>
 
+                        {/* Dynamic notice based on success or failure */}
                         {unlockMessage && (
                             <View style={styles.boltWrap}>
-                                <Notice tone="error" message={unlockMessage} />
+                                <Notice
+                                    tone={
+                                        unlockMessage.includes("success")
+                                            ? "ok"
+                                            : "error"
+                                    }
+                                    message={unlockMessage}
+                                />
                             </View>
                         )}
                     </View>
