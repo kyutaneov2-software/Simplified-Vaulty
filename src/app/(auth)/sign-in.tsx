@@ -4,13 +4,13 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Link } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
-import { Button } from "@/components/Button";
 import { FormScreen } from "@/components/FormScreen";
 import { Notice } from "@/components/Notice";
+import { RoundArrowButton } from "@/components/RoundArrowButton";
 import { TextField } from "@/components/TextField";
 import { friendlyAuthError } from "@/lib/errors";
 import { validateEmail } from "@/lib/validation";
-import { Colors, Spacing, Type } from "@/theme";
+import { Colors, fonts, Spacing, Type } from "@/theme";
 
 export default function SignIn() {
     const { signIn } = useAuth();
@@ -38,7 +38,7 @@ export default function SignIn() {
     };
 
     return (
-        <FormScreen>
+        <FormScreen backdrop>
             <Text style={styles.title}>Welcome back</Text>
             <Text style={styles.subtitle}>Sign in to open your vault.</Text>
 
@@ -69,7 +69,11 @@ export default function SignIn() {
             />
 
             <View style={styles.action}>
-                <Button label="Sign in" onPress={handleSignIn} loading={isSubmitting} />
+                <RoundArrowButton
+                    accessibilityLabel="Sign in"
+                    onPress={handleSignIn}
+                    loading={isSubmitting}
+                />
             </View>
 
             <View style={styles.footer}>
@@ -83,10 +87,10 @@ export default function SignIn() {
 }
 
 const styles = StyleSheet.create({
-    title: { ...Type.title },
+    title: { ...Type.display },
     subtitle: { ...Type.body, marginTop: Spacing.xs, marginBottom: Spacing.xl },
-    action: { marginTop: Spacing.sm },
+    action: { marginTop: Spacing.md, alignItems: "flex-start" },
     footer: { flexDirection: "row", justifyContent: "center", marginTop: Spacing.xl },
     footerText: { ...Type.label, fontSize: 15 },
-    link: { ...Type.label, fontSize: 15, color: Colors.accentText, fontWeight: "600" },
+    link: { ...Type.label, fontSize: 15, color: Colors.accentText, fontFamily: fonts.semibold },
 });

@@ -1,48 +1,64 @@
 // src/theme/index.ts
 //
-// Vaulty theme — implements design.md (genre: Quiet).
-// One neutral direction, ONE accent ("what matters now"), and status colors
-// that each have a single meaning. Locked is the safe state, never red.
+// Vaulty theme: dark premium reskin (see design.md).
+// Near-black navy surfaces stepped by tone, saturated colour cards, and ONE
+// coral action colour. Status colours each keep a single meaning, and Locked
+// is the safe state, never red.
 //
-// New code should use: Colors.bg/surface/line/ink/ink2/ink3/accent*/ok*/warn*/danger*,
-// Spacing, Radius, Type, Elevation.
-// Legacy names (primary, silver, text, error, Typography, Shadows...) are kept as
-// aliases so screens that have not been migrated yet keep compiling.
+// New code should use: Colors.bg/surface/surfaceRaised/surfaceActive/line/ink/
+// ink2/ink3/accent*/blue/purple/ok*/warn*/danger*, Spacing, Radius, Type, fonts.
+// Legacy names (primary, silver, text, error, Typography, Shadows...) are kept
+// as aliases so unmigrated code keeps compiling.
 
 export const Colors = {
-    // ---- design.md tokens -------------------------------------------------
-    bg: "#F1F5F9",
-    surface: "#FFFFFF",
-    line: "#CBD5E1",
+    // ---- surfaces ---------------------------------------------------------
+    bg: "#0E0F1A",
+    surface: "#161828",
+    surfaceRaised: "#1B1D2E",
+    surfaceActive: "#2A2D4B",
+    line: "rgba(255,255,255,0.08)",
 
-    ink: "#0F172A",
-    ink2: "#475569", // 6.92:1 on bg
-    ink3: "#5B6B80", // 5.44:1 on surface
+    // ---- text -------------------------------------------------------------
+    ink: "#FFFFFF",
+    ink2: "#A9AEC6", // body text
+    ink3: "#8087A5", // labels, placeholders (>= 4.5:1 on bg and surface)
+    iconMuted: "#4F5470", // decorative icon strokes only, never text
 
-    accent: "#2563EB", // white on it: 5.17:1
-    accentText: "#1D4ED8", // as text on surface: 6.70:1
-    accentWash: "#DBEAFE",
+    // ---- the one action colour -------------------------------------------
+    accent: "#EA4E4A",
+    onAccent: "#FFFFFF", // 3.7:1: large/bold text only (18px bold+)
+    accentText: "#FF8581",
+    accentWash: "rgba(234,78,74,0.14)",
 
-    okText: "#047857",
-    okWash: "#ECFDF5",
-    warnText: "#B45309", // contrast not yet verified (see design.md)
-    warnWash: "#FEF3C7",
-    dangerText: "#B91C1C",
-    dangerWash: "#FEE2E2",
+    // ---- colour cards -----------------------------------------------------
+    blue: "#0351E9",
+    blueText: "#5B8CFF",
+    purple: "#7F0DFF",
+    onColor: "#FFFFFF",
+    onColorMuted: "rgba(255,255,255,0.7)",
+    ghost: "rgba(255,255,255,0.04)",
 
-    // ---- legacy aliases (migrate screen by screen, then delete) -----------
-    primary: "#2563EB",
-    primaryDark: "#1D4ED8",
-    primaryLight: "#DBEAFE",
-    silver: "#CBD5E1",
-    silverDark: "#5B6B80", // was #94A3B8 (2.56:1 on white); now matches ink3
-    silverLight: "#F1F5F9",
+    // ---- status (one meaning each) ---------------------------------------
+    okText: "#34D399",
+    okWash: "rgba(52,211,153,0.12)",
+    warnText: "#FBBF24",
+    warnWash: "rgba(251,191,36,0.12)",
+    dangerText: "#FF7A93",
+    dangerWash: "rgba(255,122,147,0.12)",
+
+    // ---- legacy aliases (migrate screen by screen, then delete) ----------
+    primary: "#EA4E4A",
+    primaryDark: "#FF8581",
+    primaryLight: "rgba(234,78,74,0.14)",
+    silver: "rgba(255,255,255,0.08)",
+    silverDark: "#8087A5",
+    silverLight: "#1B1D2E",
     white: "#FFFFFF",
-    text: "#0F172A",
-    textMuted: "#475569", // was #64748B; now matches ink2
-    success: "#047857", // was #10B981 (2.41:1 on its wash)
-    error: "#B91C1C", // was #EF4444
-    warning: "#B45309", // was #F59E0B (2.15:1 on white)
+    text: "#FFFFFF",
+    textMuted: "#A9AEC6",
+    success: "#34D399",
+    error: "#FF7A93",
+    warning: "#FBBF24",
 } as const;
 
 // 4 / 8 / 16 / 24 / 32. 48 is a documented exception for top-of-screen
@@ -56,53 +72,68 @@ export const Spacing = {
     xxl: 48,
 } as const;
 
-// Three radii only.
 export const Radius = {
-    control: 12, // buttons, inputs, icon wells
-    card: 16, // cards, sheets, the vault object
-    full: 999, // pills, avatars, badges
+    control: 14, // buttons, inputs, icon buttons, spec tiles
+    card: 20, // surface cards, sheets
+    hero: 30, // colour cards
+    full: 999, // pills, avatars, circles
 } as const;
 
-// One family. System font for now (no extra dependency); swap `family` here
-// if you later add Inter. Weights limited to 400 / 500 / 600 / 700.
-const family = undefined; // platform default
+// One family, one name per weight (React Native custom-font requirement).
+// Urbanist is a free stand-in for Gilroy. To use licensed Gilroy, change these
+// five strings (and the useFonts call in src/app/_layout.tsx) and nothing else.
+export const fonts = {
+    light: "Urbanist_300Light",
+    regular: "Urbanist_400Regular",
+    medium: "Urbanist_500Medium",
+    semibold: "Urbanist_600SemiBold",
+    bold: "Urbanist_700Bold",
+} as const;
+
+const tabular = ["tabular-nums" as const];
 
 export const Type = {
-    hero: { fontFamily: family, fontSize: 56, lineHeight: 60, fontWeight: "700" as const, color: Colors.ink, fontVariant: ["tabular-nums" as const] },
-    title: { fontFamily: family, fontSize: 28, lineHeight: 34, fontWeight: "700" as const, color: Colors.ink },
-    heading: { fontFamily: family, fontSize: 18, lineHeight: 24, fontWeight: "600" as const, color: Colors.ink },
-    body: { fontFamily: family, fontSize: 16, lineHeight: 24, fontWeight: "400" as const, color: Colors.ink2 },
-    label: { fontFamily: family, fontSize: 13, lineHeight: 18, fontWeight: "500" as const, color: Colors.ink2 },
-    code: { fontFamily: family, fontSize: 32, lineHeight: 40, fontWeight: "600" as const, color: Colors.ink, letterSpacing: 8, fontVariant: ["tabular-nums" as const] },
+    display: { fontFamily: fonts.bold, fontSize: 44, lineHeight: 48, color: Colors.ink },
+    hero: { fontFamily: fonts.bold, fontSize: 56, lineHeight: 60, color: Colors.ink, fontVariant: tabular },
+    titleXL: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 44, color: Colors.ink },
+    titleXLSub: { fontFamily: fonts.regular, fontSize: 26, lineHeight: 30, color: Colors.ink3 },
+    title: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, color: Colors.ink },
+    heading: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 26, color: Colors.ink },
+    cardTitle: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 26, color: Colors.onColor },
+    cardSub: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 20, color: "rgba(255,255,255,0.8)" },
+    price: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 32, color: Colors.onColor, fontVariant: tabular },
+    body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24, color: Colors.ink2 },
+    label: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, color: Colors.ink3 },
+    code: { fontFamily: fonts.semibold, fontSize: 32, lineHeight: 40, color: Colors.ink, letterSpacing: 8, fontVariant: tabular },
 } as const;
 
-// Legacy typography (kept so existing screens compile). Weights normalised.
+// Legacy typography (unmigrated code).
 export const Typography = {
-    h1: { fontSize: 32, fontWeight: "700" as const, color: Colors.text },
-    h2: { fontSize: 24, fontWeight: "700" as const, color: Colors.text },
-    h3: { fontSize: 18, fontWeight: "600" as const, color: Colors.text },
-    body: { fontSize: 16, color: Colors.textMuted, lineHeight: 24 },
-    caption: { fontSize: 14, color: Colors.silverDark },
+    h1: { fontFamily: fonts.bold, fontSize: 32, color: Colors.text },
+    h2: { fontFamily: fonts.bold, fontSize: 24, color: Colors.text },
+    h3: { fontFamily: fonts.semibold, fontSize: 18, color: Colors.text },
+    body: { fontFamily: fonts.regular, fontSize: 16, color: Colors.textMuted, lineHeight: 24 },
+    caption: { fontFamily: fonts.regular, fontSize: 14, color: Colors.silverDark },
 } as const;
 
-// design.md: one `line` border instead of shadows. A soft shadow is allowed
-// only on the vault object (Elevation.vault).
+// Depth comes from surface tone steps, not shadows. The only shadow is on the
+// vault object.
 export const Elevation = {
     vault: {
-        shadowColor: "#0F172A",
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.08,
-        shadowRadius: 16,
-        elevation: 4,
+        shadowColor: "#000000",
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.4,
+        shadowRadius: 24,
+        elevation: 8,
     },
 } as const;
 
-// Legacy shadows (unmigrated screens).
+// Legacy shadows (unmigrated code).
 export const Shadows = {
     card: {
         shadowColor: "#000",
         shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.05,
+        shadowOpacity: 0.3,
         shadowRadius: 12,
         elevation: 3,
     },

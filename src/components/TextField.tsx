@@ -18,6 +18,7 @@ export function TextField({ label, error, style, onFocus, onBlur, ...inputProps 
                 {...inputProps}
                 accessibilityLabel={label}
                 placeholderTextColor={Colors.ink3}
+                selectionColor={Colors.accent}
                 onFocus={(e) => {
                     setFocused(true);
                     onFocus?.(e);
@@ -47,9 +48,10 @@ const styles = StyleSheet.create({
     label: { ...Type.label, marginBottom: Spacing.xs },
     input: {
         ...Type.body,
+        fontSize: 18,
         color: Colors.ink,
-        backgroundColor: Colors.surface,
-        minHeight: 52,
+        backgroundColor: Colors.surfaceRaised,
+        minHeight: 56,
         paddingHorizontal: Spacing.md,
         borderRadius: Radius.control,
         borderWidth: 1,

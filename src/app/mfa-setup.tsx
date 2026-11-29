@@ -1,7 +1,7 @@
 // src/app/mfa-setup.tsx
 // Job: turn on two-factor in two steps (scan, then confirm with a code).
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import QRCode from "react-native-qrcode-svg";
@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/Button";
 import { CodeField } from "@/components/CodeField";
 import { FormScreen } from "@/components/FormScreen";
+import { IconButton } from "@/components/IconButton";
 import { Notice } from "@/components/Notice";
 import { Pulse, SkeletonBlock } from "@/components/Skeleton";
 import { errorMessage, friendlyAuthError } from "@/lib/errors";
@@ -94,14 +95,9 @@ export default function MFASetup() {
 
     return (
         <FormScreen>
-            <TouchableOpacity
-                onPress={() => router.back()}
-                style={styles.back}
-                accessibilityRole="button"
-                accessibilityLabel="Go back"
-            >
-                <Ionicons name="arrow-back" size={24} color={Colors.ink} />
-            </TouchableOpacity>
+            <View style={styles.back}>
+                <IconButton icon="arrow-back" onPress={() => router.back()} accessibilityLabel="Go back" />
+            </View>
 
             {step === "loading" && (
                 <Pulse label="Getting your setup code">
@@ -124,7 +120,7 @@ export default function MFASetup() {
                     {enrollment ? (
                         <>
                             <View style={styles.qrCard}>
-                                <QRCode value={enrollment.uri} size={200} />
+                                <QRCode value={enrollment.uri} size={200} color="#000000" backgroundColor="#FFFFFF" />
                             </View>
                             <Text style={styles.manualLabel}>Can't scan? Type this key instead:</Text>
                             <Text selectable style={styles.secret}>
@@ -154,7 +150,7 @@ export default function MFASetup() {
 }
 
 const styles = StyleSheet.create({
-    back: { alignSelf: "flex-start", padding: Spacing.xs, marginBottom: Spacing.md },
+    back: { alignSelf: "flex-start", marginBottom: Spacing.lg },
     icon: {
         width: 64,
         height: 64,
@@ -167,11 +163,10 @@ const styles = StyleSheet.create({
     subtitle: { ...Type.body, marginTop: Spacing.xs, marginBottom: Spacing.xl },
     qrCard: {
         alignSelf: "center",
-        backgroundColor: Colors.surface,
+        // A QR code needs a light background to scan, even in the dark theme.
+        backgroundColor: "#FFFFFF",
         borderRadius: Radius.card,
-        borderWidth: 1,
-        borderColor: Colors.line,
-        padding: Spacing.lg,
+        padding: Spacing.md,
         marginBottom: Spacing.lg,
     },
     manualLabel: { ...Type.label, textAlign: "center", marginBottom: Spacing.xs },

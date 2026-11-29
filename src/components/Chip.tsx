@@ -1,14 +1,16 @@
 // src/components/Chip.tsx
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors, Radius, Spacing, Type } from "@/theme";
+import { Colors, fonts, Radius, Spacing, Type } from "@/theme";
 
-type Tone = "neutral" | "ok" | "warn";
+// "onColor" is for chips that sit on a saturated colour card.
+type Tone = "neutral" | "ok" | "warn" | "onColor";
 
 const TONES = {
-    neutral: { bg: Colors.bg, fg: Colors.ink },
+    neutral: { bg: Colors.surfaceRaised, fg: Colors.ink },
     ok: { bg: Colors.okWash, fg: Colors.okText },
     warn: { bg: Colors.warnWash, fg: Colors.warnText },
+    onColor: { bg: "rgba(255,255,255,0.16)", fg: Colors.onColor },
 } as const;
 
 type Props = {
@@ -36,5 +38,5 @@ const styles = StyleSheet.create({
         paddingHorizontal: Spacing.md,
         paddingVertical: Spacing.xs,
     },
-    text: { ...Type.label, fontWeight: "600" },
+    text: { ...Type.label, fontFamily: fonts.semibold },
 });

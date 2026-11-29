@@ -87,7 +87,7 @@ export function Bolt({ label = "Hold to unlock", disabled = false, onComplete }:
             <Animated.View style={[styles.fill, fillStyle]} />
             <Text style={styles.label}>{label}</Text>
             <Animated.View style={[styles.knob, knobStyle]}>
-                <Ionicons name="lock-closed" size={20} color={Colors.surface} />
+                <Ionicons name="lock-closed" size={20} color={Colors.onAccent} />
             </Animated.View>
         </Pressable>
     );

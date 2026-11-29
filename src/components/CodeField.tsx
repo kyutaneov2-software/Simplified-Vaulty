@@ -21,7 +21,8 @@ export function CodeField({ value, onChange, editable = true, autoFocus = false 
             keyboardType="number-pad"
             maxLength={OTP_LENGTH}
             placeholder="000000"
-            placeholderTextColor={Colors.line}
+            placeholderTextColor={Colors.iconMuted}
+            selectionColor={Colors.accent}
             autoComplete="one-time-code"
             textContentType="oneTimeCode"
             accessibilityLabel="Six-digit code"
@@ -34,7 +35,7 @@ const styles = StyleSheet.create({
     input: {
         ...Type.code,
         textAlign: "center",
-        backgroundColor: Colors.surface,
+        backgroundColor: Colors.surfaceRaised,
         borderRadius: Radius.control,
         borderWidth: 1,
         borderColor: Colors.line,

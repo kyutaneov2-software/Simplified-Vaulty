@@ -16,7 +16,7 @@ import {
     validatePassword,
     validatePasswordConfirmation,
 } from "@/lib/validation";
-import { Colors, Radius, Spacing, Type } from "@/theme";
+import { Colors, fonts, Radius, Spacing, Type } from "@/theme";
 
 export default function SignUp() {
     const { signUp } = useAuth();
@@ -54,7 +54,7 @@ export default function SignUp() {
 
     if (sentTo) {
         return (
-            <FormScreen>
+            <FormScreen backdrop>
                 <View style={styles.doneIcon}>
                     <Ionicons name="mail-outline" size={32} color={Colors.okText} />
                 </View>
@@ -68,7 +68,7 @@ export default function SignUp() {
     }
 
     return (
-        <FormScreen>
+        <FormScreen backdrop>
             <Text style={styles.title}>Create your account</Text>
             <Text style={styles.subtitle}>It takes under a minute.</Text>
 
@@ -121,12 +121,12 @@ export default function SignUp() {
 }
 
 const styles = StyleSheet.create({
-    title: { ...Type.title },
+    title: { ...Type.display },
     subtitle: { ...Type.body, marginTop: Spacing.xs, marginBottom: Spacing.xl },
     action: { marginTop: Spacing.sm },
     footer: { flexDirection: "row", justifyContent: "center", marginTop: Spacing.xl },
     footerText: { ...Type.label, fontSize: 15 },
-    link: { ...Type.label, fontSize: 15, color: Colors.accentText, fontWeight: "600" },
+    link: { ...Type.label, fontSize: 15, color: Colors.accentText, fontFamily: fonts.semibold },
     doneIcon: {
         width: 64,
         height: 64,

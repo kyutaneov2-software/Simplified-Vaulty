@@ -14,8 +14,10 @@ type Props = {
 
 export function Button({ label, onPress, variant = "primary", loading = false, disabled = false }: Props) {
     const inactive = disabled || loading;
+    // White on the coral accent is 3.7:1, so primary labels stay 18px bold
+    // (large text) and never get smaller.
     const textColor =
-        variant === "primary" ? Colors.surface : variant === "danger" ? Colors.dangerText : Colors.ink;
+        variant === "primary" ? Colors.onAccent : variant === "danger" ? Colors.dangerText : Colors.ink;
 
     return (
         <Pressable
@@ -44,16 +46,16 @@ export function Button({ label, onPress, variant = "primary", loading = false, d
 
 const styles = StyleSheet.create({
     base: {
-        minHeight: 52,
+        minHeight: 56,
         paddingHorizontal: Spacing.lg,
         borderRadius: Radius.control,
         alignItems: "center",
         justifyContent: "center",
     },
     primary: { backgroundColor: Colors.accent },
-    secondary: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.line },
+    secondary: { backgroundColor: Colors.surfaceRaised, borderWidth: 1, borderColor: Colors.line },
     danger: { backgroundColor: Colors.dangerWash },
     pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
     disabled: { opacity: 0.5 },
-    label: { ...Type.heading, fontSize: 16 },
+    label: { ...Type.heading, fontSize: 18, lineHeight: 24 },
 });

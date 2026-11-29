@@ -1,24 +1,20 @@
 // src/app/(app)/HomeScreen.tsx
-//
-// Job: "See my vault and open it."  Hero: the rental card + the Bolt.
-// Unlock is NOT wired to the ESP32 yet, so completing the hold shows an honest
-// message instead of a fake success.
-
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useAuth } from "@/context/AuthContext";
 import { Bolt } from "@/components/Bolt";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
+import { ColorCard } from "@/components/ColorCard";
 import { Notice } from "@/components/Notice";
 import { Pulse, SkeletonBlock } from "@/components/Skeleton";
 import { formatElapsed } from "@/lib/format";
 import { ActiveRental } from "@/lib/parsers";
-import { fetchActiveRental } from "@/lib/rentals";
+import { fetchActiveRental, waitForActiveRental } from "@/lib/rentals";
 import { Colors, Elevation, Radius, Spacing, Type } from "@/theme";
 
 type LoadState = "loading" | "ready" | "error";
@@ -27,24 +23,44 @@ export default function Home() {
     const { user } = useAuth();
     const router = useRouter();
 
+    // 1. Read the justPaid flag from the deep link
+    const { justPaid } = useLocalSearchParams<{ justPaid?: string }>();
+
     const [rental, setRental] = useState<ActiveRental | null>(null);
     const [loadState, setLoadState] = useState<LoadState>("loading");
     const [unlockMessage, setUnlockMessage] = useState<string | null>(null);
     const [now, setNow] = useState(() => Date.now());
 
+    // 2. Add confirming state
+    const [isConfirming, setIsConfirming] = useState(justPaid === "1");
+
     const load = useCallback(async () => {
         if (!user) return;
         setLoadState("loading");
         try {
-            setRental(await fetchActiveRental(user.id));
+            if (isConfirming) {
+                // 3. Wait for the webhook if we just paid
+                const newRental = await waitForActiveRental(user.id, {
+                    attempts: 15,
+                    intervalMs: 2000,
+                });
+                setRental(newRental);
+                setIsConfirming(false);
+            } else {
+                setRental(await fetchActiveRental(user.id));
+            }
             setLoadState("ready");
         } catch (e) {
-            console.warn("Could not load active rental:", e instanceof Error ? e.message : e);
+            console.warn(
+                "Could not load active rental:",
+                e instanceof Error ? e.message : e,
+            );
             setLoadState("error");
+            setIsConfirming(false);
         }
-    }, [user]);
+    }, [user, isConfirming]);
 
-    // Refetch whenever Home is focused (e.g. after paying on Vaults).
+    // Refetch whenever Home is focused
     useFocusEffect(
         useCallback(() => {
             setUnlockMessage(null);
@@ -59,9 +75,9 @@ export default function Home() {
     }, []);
 
     const requestUnlock = () => {
-        // TODO(ESP32): send the unlock command (edge function or Realtime) and
-        // wait for the hardware to acknowledge before showing any success.
-        setUnlockMessage("Unlock isn't connected to this vault yet, so nothing was opened.");
+        setUnlockMessage(
+            "Unlock isn't connected to this vault yet, so nothing was opened.",
+        );
     };
 
     return (
@@ -71,46 +87,89 @@ export default function Home() {
 
                 {loadState === "loading" && (
                     <Pulse label="Loading your vault">
-                        <View style={styles.card}>
-                            <SkeletonBlock width="55%" height={20} />
-                            <SkeletonBlock width="35%" height={14} marginTop={Spacing.sm} />
-                            <SkeletonBlock width="60%" height={56} marginTop={Spacing.lg} />
-                            <SkeletonBlock width="45%" height={14} marginTop={Spacing.lg} />
-                        </View>
-                        <SkeletonBlock width="100%" height={64} marginTop={Spacing.md} radius={Radius.full} />
+                        <SkeletonBlock
+                            width="100%"
+                            height={240}
+                            radius={Radius.hero}
+                        />
+                        <SkeletonBlock
+                            width="100%"
+                            height={64}
+                            marginTop={Spacing.md}
+                            radius={Radius.full}
+                        />
                     </Pulse>
                 )}
 
                 {loadState === "error" && (
-                    <Animated.View entering={FadeInDown.springify().damping(18)}>
-                        <Notice tone="error" message="We couldn't load your vault. Check your connection and try again." />
-                        <Button label="Try again" variant="secondary" onPress={load} />
+                    <Animated.View
+                        entering={FadeInDown.springify().damping(18)}
+                    >
+                        <Notice
+                            tone="error"
+                            message="We couldn't load your vault. Check your connection and try again."
+                        />
+                        <Button
+                            label="Try again"
+                            variant="secondary"
+                            onPress={load}
+                        />
                     </Animated.View>
                 )}
 
                 {loadState === "ready" && rental && (
-                    <Animated.View entering={FadeInDown.springify().damping(18)}>
-                        <View style={styles.card}>
+                    <Animated.View
+                        entering={FadeInDown.springify().damping(18)}
+                    >
+                        <ColorCard
+                            color="blue"
+                            ghostText={rental.vaultName}
+                            style={styles.card}
+                        >
                             <View style={styles.cardTop}>
                                 <View style={styles.flex}>
-                                    <Text style={styles.vaultName}>{rental.vaultName}</Text>
+                                    <Text
+                                        style={Type.cardTitle}
+                                        numberOfLines={1}
+                                    >
+                                        {rental.vaultName}
+                                    </Text>
                                     {!!rental.vaultLocation && (
-                                        <Text style={styles.vaultLocation}>{rental.vaultLocation}</Text>
+                                        <Text
+                                            style={Type.cardSub}
+                                            numberOfLines={1}
+                                        >
+                                            {rental.vaultLocation}
+                                        </Text>
                                     )}
                                 </View>
-                                {/* Locked is the safe state: neutral, never red. */}
-                                <Chip label="Locked" icon="lock-closed" />
+                                <Chip
+                                    label="Locked"
+                                    icon="lock-closed"
+                                    tone="onColor"
+                                />
                             </View>
 
                             <View style={styles.heroBlock}>
-                                <Text style={styles.heroNumber}>{formatElapsed(rental.startTime, now)}</Text>
+                                <Text
+                                    style={styles.heroNumber}
+                                    maxFontSizeMultiplier={1.3}
+                                >
+                                    {formatElapsed(rental.startTime, now)}
+                                </Text>
                                 <Text style={styles.heroLabel}>Rented for</Text>
                             </View>
+                        </ColorCard>
 
-                            <View style={styles.statusRow}>
-                                <Ionicons name="wifi-outline" size={18} color={Colors.warnText} />
-                                <Text style={styles.statusText}>This vault hasn't reported in yet.</Text>
-                            </View>
+                        <View style={styles.statusRow}>
+                            <Ionicons
+                                name="wifi-outline"
+                                size={18}
+                                color={Colors.warnText}
+                            />
+                            <Text style={styles.statusText}>
+                                This vault hasn't reported in yet.
+                            </Text>
                         </View>
 
                         <View style={styles.boltWrap}>
@@ -124,14 +183,44 @@ export default function Home() {
                     </Animated.View>
                 )}
 
-                {loadState === "ready" && !rental && (
-                    <Animated.View entering={FadeInDown.springify().damping(18)} style={styles.emptyCard}>
+                {/* 4. The Confirming UI */}
+                {loadState === "ready" && !rental && isConfirming && (
+                    <Animated.View
+                        entering={FadeInDown.springify().damping(18)}
+                    >
+                        <Notice
+                            tone="warn"
+                            message="Confirming your payment... This can take a few seconds."
+                        />
+                        <SkeletonBlock
+                            width="100%"
+                            height={240}
+                            radius={Radius.hero}
+                            marginTop={Spacing.md}
+                        />
+                    </Animated.View>
+                )}
+
+                {loadState === "ready" && !rental && !isConfirming && (
+                    <Animated.View
+                        entering={FadeInDown.springify().damping(18)}
+                        style={styles.emptyCard}
+                    >
                         <View style={styles.emptyIconWell}>
-                            <Ionicons name="cube-outline" size={32} color={Colors.ink3} />
+                            <Ionicons
+                                name="cube-outline"
+                                size={32}
+                                color={Colors.ink3}
+                            />
                         </View>
                         <Text style={styles.emptyTitle}>No vault yet.</Text>
-                        <Text style={styles.emptyBody}>Pick one nearby and it's yours in a minute.</Text>
-                        <Button label="Find a vault" onPress={() => router.push("/(app)/Vaults")} />
+                        <Text style={styles.emptyBody}>
+                            Pick one nearby and it's yours in a minute.
+                        </Text>
+                        <Button
+                            label="Find a vault"
+                            onPress={() => router.push("/(app)/Vaults")}
+                        />
                     </Animated.View>
                 )}
             </View>
@@ -143,23 +232,30 @@ const styles = StyleSheet.create({
     flex: { flex: 1 },
     container: { flex: 1, backgroundColor: Colors.bg },
     content: { flex: 1, padding: Spacing.lg },
-    screenTitle: { ...Type.title, marginTop: Spacing.md, marginBottom: Spacing.lg },
+    screenTitle: {
+        ...Type.title,
+        marginTop: Spacing.md,
+        marginBottom: Spacing.lg,
+    },
 
     card: {
-        backgroundColor: Colors.surface,
-        borderRadius: Radius.card,
-        borderWidth: 1,
-        borderColor: Colors.line,
-        padding: Spacing.lg,
+        minHeight: 240,
+        justifyContent: "space-between",
         ...Elevation.vault,
     },
-    cardTop: { flexDirection: "row", alignItems: "flex-start", gap: Spacing.md },
-    vaultName: { ...Type.heading },
-    vaultLocation: { ...Type.label, marginTop: Spacing.xs },
+    cardTop: {
+        flexDirection: "row",
+        alignItems: "flex-start",
+        gap: Spacing.md,
+    },
 
-    heroBlock: { marginTop: Spacing.lg },
-    heroNumber: { ...Type.hero },
-    heroLabel: { ...Type.label, marginTop: Spacing.xs },
+    heroBlock: { marginTop: Spacing.xl },
+    heroNumber: { ...Type.hero, color: Colors.onColor },
+    heroLabel: {
+        ...Type.label,
+        color: Colors.onColorMuted,
+        marginTop: Spacing.xs,
+    },
 
     statusRow: {
         flexDirection: "row",
@@ -168,7 +264,7 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.warnWash,
         borderRadius: Radius.control,
         padding: Spacing.md,
-        marginTop: Spacing.lg,
+        marginTop: Spacing.md,
     },
     statusText: { ...Type.label, color: Colors.warnText, flex: 1 },
     boltWrap: { marginTop: Spacing.md },
@@ -176,8 +272,6 @@ const styles = StyleSheet.create({
     emptyCard: {
         backgroundColor: Colors.surface,
         borderRadius: Radius.card,
-        borderWidth: 1,
-        borderColor: Colors.line,
         padding: Spacing.xl,
         alignItems: "center",
     },
@@ -185,7 +279,7 @@ const styles = StyleSheet.create({
         width: 64,
         height: 64,
         borderRadius: Radius.full,
-        backgroundColor: Colors.bg,
+        backgroundColor: Colors.surfaceRaised,
         alignItems: "center",
         justifyContent: "center",
         marginBottom: Spacing.md,
