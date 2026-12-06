@@ -279,7 +279,7 @@ Run this checklist to verify everything is wired correctly:
 
 ## 👥 Team
 
-- [Developer] Jeremy D Lobos
+- [Developer] Jeremy D. Lobos
 - [SystemDesign] Markron Costantino
 - [Designer] Vince Rontos
 
