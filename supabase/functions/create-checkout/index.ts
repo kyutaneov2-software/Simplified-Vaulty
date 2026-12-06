@@ -118,11 +118,10 @@ serve(async (req: Request) => {
     );
 
     if (!paymongoResponse.ok) {
-        console.error(
-            "PayMongo checkout failed with status",
-            paymongoResponse.status,
-        );
-        return json({ error: "Could not start checkout" }, 502);
+        const errorText = await paymongoResponse.text();
+        console.error("PayMongo checkout failed with status", paymongoResponse.status, errorText);
+        // Send the exact PayMongo error back to the app
+        return json({ error: `PayMongo: ${paymongoResponse.status} - ${errorText}` }, 502);
     }
 
     const paymongoData = await paymongoResponse.json();

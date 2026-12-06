@@ -1,14 +1,4 @@
 // src/hooks/useRent.ts
-//
-// Shared "rent this vault" flow for the Vaults list and the vault detail screen.
-//
-// Payment trust model: the app never decides a payment succeeded. The checkout
-// function prices the vault on the server, and the webhook creates the rental.
-// After the browser closes we poll the database and only confirm once the
-// rental exists.
-//
-// This lives in src/hooks (not src/lib) because src/lib is tested with plain
-// Node and must not import React Native or Expo.
 import type { NoticeTone } from "@/components/Notice";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
@@ -47,6 +37,7 @@ export function useRent() {
                     const context = (error as any).context;
                     if (context && typeof context.json === "function") {
                         const errorBody = await context.json();
+                        // This will grab the "PayMongo: 401 - ..." error we added
                         throw new Error(errorBody.error || error.message);
                     }
                     throw error;
@@ -79,13 +70,20 @@ export function useRent() {
                     "Checkout failed:",
                     e instanceof Error ? e.message : e,
                 );
-                // Show the custom message if we have one, otherwise the generic message
+
                 const customMessage = e instanceof Error ? e.message : "";
+
+                // If it's a generic network error, show a friendly message.
+                // Otherwise, show the exact backend error to help with debugging!
+                const displayMessage = customMessage.includes(
+                    "Network request failed",
+                )
+                    ? "Check your internet connection and try again."
+                    : customMessage || "We couldn't start checkout.";
+
                 setMessage({
                     tone: "error",
-                    text: customMessage.includes("active vault")
-                        ? customMessage
-                        : "We couldn't start checkout. Check your connection and try again.",
+                    text: displayMessage,
                 });
             } finally {
                 setPayingVaultId(null);

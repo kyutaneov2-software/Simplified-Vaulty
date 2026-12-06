@@ -7,7 +7,7 @@ import { ColorCard } from "@/components/ColorCard";
 import { Notice } from "@/components/Notice";
 import { Pulse, SkeletonBlock } from "@/components/Skeleton";
 import { useAuth } from "@/context/AuthContext";
-import { sendUnlockCommand } from "@/lib/commands"; // <-- NEW IMPORT
+import { sendVaultCommand } from "@/lib/commands";
 import { formatTimeRemaining } from "@/lib/format";
 import { ActiveRental } from "@/lib/parsers";
 import { fetchActiveRental, waitForActiveRental } from "@/lib/rentals";
@@ -41,7 +41,10 @@ export default function Home() {
 
     const [isOnline, setIsOnline] = useState(false);
     const [lastPingText, setLastPingText] = useState("Waiting for signal...");
-    const [isUnlocking, setIsUnlocking] = useState(false); // <-- NEW STATE
+    const [isUnlocking, setIsUnlocking] = useState(false);
+
+    // 🔥 This state tracks the physical door
+    const [isUnlocked, setIsUnlocked] = useState(false);
 
     // --- PULSING RADAR ANIMATION ---
     const pulseScale = useSharedValue(1);
@@ -129,6 +132,7 @@ export default function Home() {
                     setRental(updatedRental);
                 } else {
                     setRental(null);
+                    setIsUnlocked(false); // Reset lock state if rental expires
                 }
             } catch (e) {}
         }, 5000);
@@ -168,20 +172,28 @@ export default function Home() {
         return () => clearInterval(interval);
     }, [rental?.lastSeenAt]);
 
-    // --- NEW UNLOCK LOGIC ---
-    const requestUnlock = async () => {
+    // --- THE TOGGLE ACTION ---
+    // Update this specific function in your HomeScreen.tsx:
+    const requestAction = async () => {
         if (!rental?.vaultId || !user || isUnlocking) return;
 
         setUnlockMessage(null);
         setIsUnlocking(true);
 
-        const success = await sendUnlockCommand(rental.vaultId, user.id);
+        const action = isUnlocked ? "lock" : "unlock";
+
+        // Update the UI instantly so the button changes right away
+        setIsUnlocked(!isUnlocked);
+
+        const success = await sendVaultCommand(rental.vaultId, user.id, action);
 
         setIsUnlocking(false);
 
         if (success) {
-            setUnlockMessage("Vault unlocked successfully!");
+            setUnlockMessage(`Vault ${action}ed successfully!`);
         } else {
+            // Rollback the UI if it actually failed
+            setIsUnlocked(isUnlocked);
             setUnlockMessage(
                 "Vault didn't respond. Check the hardware connection and try again.",
             );
@@ -250,12 +262,21 @@ export default function Home() {
                                         </Text>
                                     )}
                                 </View>
+                                {/* The chip reflects the physical door state */}
                                 <Chip
-                                    label={isExpired ? "Expired" : "Locked"}
+                                    label={
+                                        isExpired
+                                            ? "Expired"
+                                            : isUnlocked
+                                              ? "Unlocked"
+                                              : "Locked"
+                                    }
                                     icon={
                                         isExpired
                                             ? "alert-circle"
-                                            : "lock-closed"
+                                            : isUnlocked
+                                              ? "lock-open"
+                                              : "lock-closed"
                                     }
                                     tone="onColor"
                                 />
@@ -339,7 +360,7 @@ export default function Home() {
                             </View>
                         </View>
 
-                        {/* Bolt with Unlocking state */}
+                        {/* The Bolt dynamically changes based on the toggle */}
                         <View
                             style={[
                                 styles.boltWrap,
@@ -347,17 +368,18 @@ export default function Home() {
                             ]}
                         >
                             <Bolt
-                                onComplete={requestUnlock}
+                                onComplete={requestAction}
                                 disabled={isExpired || isUnlocking}
                                 label={
                                     isUnlocking
-                                        ? "Unlocking..."
-                                        : "Hold to unlock"
+                                        ? "Processing..."
+                                        : isUnlocked
+                                          ? "Hold to lock" // <-- LOCK STATE
+                                          : "Hold to unlock" // <-- UNLOCK STATE
                                 }
                             />
                         </View>
 
-                        {/* Dynamic notice based on success or failure */}
                         {unlockMessage && (
                             <View style={styles.boltWrap}>
                                 <Notice
